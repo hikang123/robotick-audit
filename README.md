@@ -25,6 +25,21 @@ The sample intentionally exits **1**. The camera fails both episodes for differe
 | pick-02 | /camera | 2 | 1 | 0 | 1 | 19 ms |
 | pick-02 | /joints | 2 | 0 | 0 | 0 | 1 ms |
 
+## Compare two recordings offline
+
+Run a single command to compare the original demo with [a second synthetic recording](recovery.csv) that uses a regular camera cadence. Both files use the same episode names and action times. The tool evaluates each file independently.
+
+```sh
+python3 robotick.py demo.csv recovery.csv --action /action --sensor /camera=20 --sensor /joints=5 --format html > review.html
+```
+
+Open `review.html` even though the command exits **1**. Two of eight checks fail. Select **Failures only** to isolate the camera in the first file. In the second file, all five camera observations are fresh. The joint streams are identical in both files.
+
+- Each strip follows action order. Hover for the action range, counted from 1. A strip has at most 72 groups. Each group shows the highest priority status, from missing to stale to closer future to fresh. Width represents action count, not elapsed time.
+- The longest gap spans consecutive missing or stale actions. A fresh action ends the streak, even when a later sample is closer. Ties use the earliest streak. The timestamps mark the first and last affected actions, not the duration of a sensor outage.
+- JSON adds `recording` (basename), `recording_index` (one-based input position), `timeline` and `longest_gap` (null when all actions are fresh). Full event timestamps remain in `events`.
+- CSV and DB3 inputs can be mixed. Any failed check fails the batch. Invalid input stops the batch with exit 2 and no partial report. The audit retains all findings in memory. Each input starts a new recording, so split files cannot share observations.
+
 ## Audit your recording
 
 ```sh

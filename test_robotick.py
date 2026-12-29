@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from robotick import audit, read_rows, render
+from robotick import audit, batch, read_rows, render
 
 ROOT = Path(__file__).resolve().parent
 DEMO = ROOT / "demo.csv"
@@ -100,6 +100,43 @@ class Timing(unittest.TestCase):
             for extra, expected in [([], 0), (["--fail-on-future"], 1)]:
                 self.assertEqual(subprocess.run(cmd + extra, capture_output=True).returncode,
                                  expected)
+
+
+class Review(unittest.TestCase):
+    def test_missing_then_stale(self):
+        row = one([1, 4, 8, 12, 20], [2, 19], limit=1)
+        self.assertEqual(row["longest_gap"], dict(actions=4, start_ns=1, end_ns=12))
+        self.assertEqual(row["timeline"], ["missing", "stale", "stale", "stale", "fresh"])
+
+    def test_first_tied_gap_wins(self):
+        r = one([1, 2, 3, 4, 5], [3], limit=0)
+        self.assertEqual(r["longest_gap"], dict(actions=2, start_ns=1, end_ns=2))
+
+    def test_isolated_failure_survives_compression(self):
+        row = one(range(500), [i for i in range(500) if i != 201], limit=0)
+        self.assertEqual(len(row["timeline"]), 72)
+        self.assertEqual(row["timeline"].count("stale"), 1)
+        self.assertEqual(row["timeline"][201*72//500], "stale")
+
+    def test_future_only_warning(self):
+        row = one([8], [1, 9])
+        self.assertIsNone(row["longest_gap"])
+        self.assertIn("0 of 1 checks failed", "".join(render([row])))
+        self.assertIn("1 of 1 checks failed", "".join(render([row], True)))
+
+    def test_batch(self):
+        rows = batch([DEMO, ROOT / "recovery.csv"], "/action", {"/camera": 20000000})
+        self.assertEqual([r["recording_index"] for r in rows], [1, 1, 2, 2])
+        self.assertEqual([r["missing"] + r["stale"] for r in rows], [1, 1, 0, 0])
+        self.assertIn("2 of 4 checks failed", "".join(render(rows)))
+
+    def test_invalid_second_file(self):
+        result = subprocess.run([sys.executable, "robotick.py", "demo.csv", "absent.csv",
+                                 "--action", "/action", "--sensor", "/camera=20",
+                                 "--format", "json"], cwd=ROOT, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(b"absent.csv", result.stderr)
 
 
 if __name__ == "__main__":
